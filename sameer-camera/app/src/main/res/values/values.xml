@@ -1,1 +1,0 @@
-<resources><string name="app_name">Sameer Camera</string><color name="ink">#0B0B0D</color><style name="App" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@color/ink</item></style></resources>

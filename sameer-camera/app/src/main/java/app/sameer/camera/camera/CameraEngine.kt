@@ -556,7 +556,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
 
     override fun ask(request: String) {
         val commands = Assistant.understand(request)
-        if (commands.isEmpty()) { say("I didn't get that. Try \"warm cinematic look\", \"smooth skin\" or \"record in 5 seconds\"."); return }
+        if (commands.isEmpty()) { say("I didn't get that. Say it in a few words, like \"video is blurry\", \"tube light flicker\" or \"warm cinematic look\"."); return }
         _state.update { it.copy(message = null) }
         val missed = commands.filterNot(::run)
         val done = commands - missed.toSet()
@@ -585,6 +585,31 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             is Command.Steady -> { if (c.on && !l.stabilization) return false; prefs { it.copy(stabilize = c.on) } }
             is Command.Level -> { if (c.on && !canDraw()) return false; prefs { it.copy(horizonLock = c.on) } }
             is Command.Hdr -> { if (c.on && !l.hdr) return false; prefs { it.copy(hdr = c.on) } }
+            is Command.Set -> {
+                if (c.option == Option.FILM && c.on && !l.shutterPriority) return false
+                prefs {
+                    when (c.option) {
+                        Option.CRISP -> it.copy(crisp = c.on); Option.GRID -> it.copy(grid = c.on); Option.ZEBRA -> it.copy(zebra = c.on)
+                        Option.PEAKING -> it.copy(peaking = c.on); Option.PROMPTER -> it.copy(prompter = c.on); Option.COACH -> it.copy(coach = c.on)
+                        Option.FILM -> it.copy(filmMotion = c.on); Option.HOLD_COLOUR -> it.copy(lockWbOnRecord = c.on)
+                    }
+                }
+            }
+            is Command.Bitrate -> prefs { it.copy(bitrate = c.tier) }
+            is Command.File -> prefs { it.copy(codec = c.codec) }
+            is Command.White -> manual { it.copy(wb = c.wb, warmth = 0f) }
+            is Command.Iso -> { if (l.iso == null) return false; manual { if (c.iso == null) it.copy(iso = null, shutterNs = null) else it.copy(iso = c.iso) } }
+            is Command.Shutter -> { if (l.shutterNs == null) return false; manual { if (c.ns == null) it.copy(iso = null, shutterNs = null) else it.copy(shutterNs = c.ns) } }
+            is Command.Pause -> { if (recording == null) return false; if (s.paused != c.on) pause() }
+            Command.NoFlicker -> {
+                // A hand-set shutter would keep flickering, and 60 fps leaves too little light at safe speeds.
+                manual { it.copy(iso = null, shutterNs = null) }
+                prefs { it.copy(lampFix = if (localHz == 60) LampFix.HZ60 else LampFix.HZ50, fps = it.fps?.takeIf { f -> f <= 30 }) }
+            }
+            Command.Clean -> {
+                light(null); effect(null); adjust(Adjust()); manual { Manual() }
+                prefs { it.copy(auto = true, res = null, fps = null, look = Look.NATURAL, crisp = true, horizonLock = false, filmMotion = false, bitrate = maxOf(it.bitrate, BitrateTier.HIGH)) }
+            }
             is Command.Record -> if (recording == null) countDown(c.delaySeconds)
             Command.Stop -> if (recording != null || countdownJob?.isActive == true) record()
             Command.Auto -> { manual { Manual() }; prefs { it.copy(auto = true, fps = null, res = null, look = Look.NATURAL) } }

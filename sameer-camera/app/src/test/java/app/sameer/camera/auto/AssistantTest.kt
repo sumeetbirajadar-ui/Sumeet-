@@ -44,7 +44,29 @@ class AssistantTest {
         has("I am making a teaching video", SetLook(Look.REFINED), Fps(25), Steady(true)); has("dance reel", Fps(60), Steady(true))
     }
 
-    @Test fun `best quality keeps the phone's own picture`() = has("best quality", SetLook(Look.NATURAL))
+    @Test fun `best quality keeps the phone's own picture`() = has("best quality", Clean)
+
+    @Test fun `problems get fixed`() {
+        for (s in listOf("it flickers a lot in night AC light", "stop flicker", "tube light is flickering")) has(s, NoFlicker)
+        for (s in listOf("video is not clear", "I am not happy with video quality", "too grainy", "no noise")) assertEquals(s, listOf(Clean), ask(s))
+        has("my recording is blurry", Set(Option.CRISP, true), Steady(true)); has("it should not be blurr", Set(Option.CRISP, true))
+        has("face is too yellow", Change(Adjust.Kind.WARMTH, -.3f)); has("very dark", Change(Adjust.Kind.EXPOSURE, .4f))
+    }
+
+    @Test fun `talking about a recording does not start one`() {
+        for (s in listOf("my recording is blurry", "recording is dark", "video recording quality is bad")) assertTrue(s, ask(s).none { it is Record || it == Stop })
+    }
+
+    @Test fun `every setting can be asked for`() {
+        for (o in Option.entries) { has("${o.label.replace("colour hold", "hold colours")} on", Set(o, true)); has("turn off ${o.label.replace("colour hold", "hold colours")}", Set(o, false)) }
+        has("iso 400 shutter 1/50", Iso(400), Shutter(20_000_000)); has("shutter speed 100", Shutter(10_000_000)); has("auto iso", Iso(null), Shutter(null))
+        has("lock white balance", White(app.sameer.camera.camera.WhiteBalance.LOCK)); has("h264 file", File(app.sameer.camera.camera.Codec.AVC))
+        has("max quality", Clean, Bitrate(BitrateTier.MAX)); has("pause", Pause(true)); has("resume", Pause(false))
+    }
+
+    @Test fun `small spelling mistakes are forgiven`() {
+        has("cinamatic look", SetLook(Look.CINEMATIC)); has("flickring", NoFlicker); has("vibrent", Change(Adjust.Kind.VIBRANCE, .4f)); has("telepromter", Set(Option.PROMPTER, true))
+    }
 
     @Test fun `unknown requests do nothing`() { for (s in listOf("", "hello", "what is the weather", "restart my laptop")) assertEquals(s, emptyList<Command>(), ask(s)) }
 

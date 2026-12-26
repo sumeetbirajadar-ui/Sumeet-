@@ -341,13 +341,13 @@ private fun AskPanel(close: () -> Unit, voice: () -> Unit, send: (String) -> Uni
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Panel).pointerInput(Unit) { detectTapGestures { } }.padding(20.dp),
             Arrangement.spacedBy(14.dp),
         ) {
-            Text("What do you want to film?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("What should the camera do?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(
                 text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text("Warm cinematic look, 24 fps", color = Soft) }, maxLines = 3,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (text.isNotBlank()) send(text) },
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in listOf("Teaching video", "Food video", "Thoda warm, smooth skin", "Black and white", "Record in 5 seconds")) Chip(t, false) { send(t) }
+                for (t in listOf("Best quality", "Stop flicker", "Video is blurry", "Teaching video", "Food video", "Thoda warm, smooth skin")) Chip(t, false) { send(t) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(voice, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Speak") }

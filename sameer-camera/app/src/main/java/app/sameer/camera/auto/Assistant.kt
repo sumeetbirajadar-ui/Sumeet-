@@ -1,5 +1,8 @@
 package app.sameer.camera.auto
 
+import app.sameer.camera.camera.Codec
+import app.sameer.camera.camera.WhiteBalance
+
 /** What the user asked for, in terms the camera can act on. */
 sealed interface Command {
     data class SetLook(val look: Look?) : Command
@@ -16,10 +19,27 @@ sealed interface Command {
     data class Steady(val on: Boolean) : Command
     data class Level(val on: Boolean) : Command
     data class Hdr(val on: Boolean) : Command
+    data class Set(val option: Option, val on: Boolean) : Command
+    data class Bitrate(val tier: BitrateTier) : Command
+    data class File(val codec: Codec) : Command
+    data class White(val wb: WhiteBalance) : Command
+    /** Null hands it back to the camera. */
+    data class Iso(val iso: Int?) : Command
+    data class Shutter(val ns: Long?) : Command
+    data class Pause(val on: Boolean) : Command
+    data object NoFlicker : Command
+    /** The cleanest picture the phone can give: highest quality, nothing added. */
+    data object Clean : Command
     data class Record(val delaySeconds: Int) : Command
     data object Stop : Command
     data object Auto : Command
     data object Reset : Command
+}
+
+/** On and off settings that can be asked for by name. */
+enum class Option(val label: String) {
+    CRISP("crisp detail"), GRID("grid"), ZEBRA("zebra"), PEAKING("focus peaking"), PROMPTER("teleprompter"),
+    COACH("light coach"), FILM("film motion"), HOLD_COLOUR("colour hold")
 }
 
 /**
@@ -36,6 +56,10 @@ object Assistant {
     private fun change(k: Adjust.Kind, sign: Int, words: String) = rule(words) { on, a -> listOf(Command.Change(k, if (on) sign * a else -sign * a)) }
     private fun scene(words: String, vararg c: Command) = rule(words) { on, _ -> if (on) c.toList() else emptyList() }
 
+    private fun option(o: Option, words: String) = rule(words) { on, _ -> listOf(Command.Set(o, on)) }
+    /** A complaint names what is wrong, so "no" or "not" beside it doesn't reverse the cure. */
+    private fun cure(words: String, vararg c: Command) = rule(words) { _, _ -> c.toList() }
+
     // Longer phrases are matched first, so "golden hour" wins over "golden".
     private val rules: List<Pair<String, Rule>> = listOf(
         // Whole situations
@@ -51,7 +75,7 @@ object Assistant {
         look(Look.REFINED, "refined|professional|premium|sundar|chennagi|सुंदर|ಚೆನ್ನಾಗಿ"),
         look(Look.CLEAN, "clean|neat|airy|saaf|saf|साफ|ಸ್ವಚ್ಛ"), look(Look.CINEMATIC, "cinematic|movie look|film look|filmy|cinema|फिल्मी|ಸಿನಿಮಾ"),
         look(Look.GOLDEN, "golden|evening look"), look(Look.COZY, "cozy|cosy"), look(Look.MOONLIT, "moonlit|night look"),
-        look(Look.NEON, "neon look|neon"), look(Look.FLAT, "flat"), look(Look.NATURAL, "natural|best quality|original colours|original colors"),
+        look(Look.NEON, "neon look|neon"), look(Look.FLAT, "flat"), look(Look.NATURAL, "natural|original colours|original colors"),
         rule("match the place|match the mood|match surroundings|auto mood") { _, _ -> listOf(Command.SetLook(null)) },
         // Lights
         light(LightStyle.LOW_KEY, "low key|dramatic light|dramatic"), light(LightStyle.HIGH_KEY, "high key"),
@@ -72,10 +96,31 @@ object Assistant {
         change(Adjust.Kind.EXPOSURE, -1, "darker|too bright|kam roshni|kattale|अंधेरा|ಕತ್ತಲೆ"),
         change(Adjust.Kind.WARMTH, 1, "warmer|warm|garam|गरम|ಬೆಚ್ಚಗೆ"), change(Adjust.Kind.WARMTH, -1, "cooler|cool|cold|thanda|ठंडा|ತಂಪು"),
         change(Adjust.Kind.CONTRAST, 1, "contrast|punchy"), change(Adjust.Kind.VIBRANCE, 1, "vibrant|colourful|colorful|more colour|more color|rangeen|रंगीन|ಬಣ್ಣ"),
-        change(Adjust.Kind.VIBRANCE, -1, "muted|less colour|less color"), change(Adjust.Kind.CLARITY, 1, "clarity|crisp|sharper|sharp|clearer"),
+        change(Adjust.Kind.VIBRANCE, -1, "muted|less colour|less color"), change(Adjust.Kind.CLARITY, 1, "clarity|clearer"),
         change(Adjust.Kind.CLARITY, -1, "softer|soft"), change(Adjust.Kind.DEHAZE, 1, "dehaze|haze|foggy|fog"),
         change(Adjust.Kind.SKIN, 1, "smooth skin|skin smoothing|smooth face|beauty|glowing skin"), change(Adjust.Kind.VIGNETTE, 1, "vignette|dark edges"),
-        change(Adjust.Kind.GRAIN, 1, "grain|grainy"), change(Adjust.Kind.SHADOWS, 1, "lift shadows|open shadows|shadows"), change(Adjust.Kind.HIGHLIGHTS, -1, "recover highlights|highlights"),
+        change(Adjust.Kind.GRAIN, 1, "film grain|grain"), change(Adjust.Kind.SHADOWS, 1, "lift shadows|open shadows|shadows"), change(Adjust.Kind.HIGHLIGHTS, -1, "recover highlights|highlights"),
+        // Problems, said the way people say them
+        cure("best quality|good quality|bad quality|poor quality|low quality|video quality|picture quality|quality|clear video|clear picture|clear|not clear|neat and clean|grainy|noisy|noise|saaf video|quality kharab|quality chennagilla|ಗುಣಮಟ್ಟ|ಸ್ಪಷ್ಟ|क्वालिटी", Command.Clean),
+        cure("blurry|blurred|blur|blurr|out of focus|dhundla|धुंधला|ಮಸುಕು", Command.Set(Option.CRISP, true), Command.Set(Option.FILM, false), Command.Steady(true)),
+        cure("flicker|flickers|flickering|flickr|tube light|tubelight|led light|ac light|light blinking|blinking|ಮಿನುಗು|झिलमिल", Command.NoFlicker),
+        cure("shaking|shakes|shake|hilta|alugadutte|हिलता|ಅಲುಗಾಡು", Command.Steady(true)),
+        cure("yellowish|too yellow|too warm|too orange", Command.Change(Adjust.Kind.WARMTH, -.3f)), cure("bluish|too blue|too cold|too cool", Command.Change(Adjust.Kind.WARMTH, .3f)),
+        cure("dull|faded colours|faded colors", Command.Change(Adjust.Kind.VIBRANCE, .35f), Command.Change(Adjust.Kind.CONTRAST, .2f)),
+        cure("dark", Command.Change(Adjust.Kind.EXPOSURE, .4f)),
+        cure("instagram|whatsapp|old computer", Command.File(Codec.AVC), Command.Hdr(false)), cure("small file|less storage|save space|save storage", Command.Bitrate(BitrateTier.STANDARD)),
+        cure("night|raat|ratri|रात|ರಾತ್ರಿ", Command.Fps(30), Command.NoFlicker, Command.SetLook(Look.NATURAL)),
+        // Settings by name
+        option(Option.CRISP, "crisp detail|crisp|sharpness|sharpening|sharper|sharp"), option(Option.GRID, "grid lines|gridlines|grid"), option(Option.ZEBRA, "zebra"),
+        option(Option.PEAKING, "focus peaking|peaking"), option(Option.PROMPTER, "teleprompter|prompter|script"), option(Option.COACH, "light coach|coach"),
+        option(Option.FILM, "film motion|motion blur"), option(Option.HOLD_COLOUR, "hold colours|hold colors"),
+        cure("maximum detail|max detail|maximum quality|max quality|highest quality|max bitrate|highest bitrate", Command.Clean, Command.Bitrate(BitrateTier.MAX)),
+        cure("h.264|h264", Command.File(Codec.AVC)), cure("h.265|h265|hevc", Command.File(Codec.HEVC)),
+        rule("lock white balance|white balance lock|lock colours|lock colors") { on, _ -> listOf(Command.White(if (on) WhiteBalance.LOCK else WhiteBalance.AUTO)) },
+        cure("auto white balance|white balance auto", Command.White(WhiteBalance.AUTO)), cure("white balance bulb|white balance indoor", Command.White(WhiteBalance.INCANDESCENT)),
+        cure("white balance tube", Command.White(WhiteBalance.FLUORESCENT)), cure("white balance daylight|white balance sun", Command.White(WhiteBalance.DAYLIGHT)), cure("white balance cloudy|white balance cloud", Command.White(WhiteBalance.CLOUDY)),
+        cure("auto iso|iso auto|auto shutter|shutter auto|auto exposure", Command.Iso(null), Command.Shutter(null)),
+        cure("pause recording|pause", Command.Pause(true)), cure("resume recording|resume|continue", Command.Pause(false)),
         // Camera
         rule("4k|uhd") { _, _ -> listOf(Command.Resolution(Res.UHD)) }, rule("1080p|1080|full hd") { _, _ -> listOf(Command.Resolution(Res.FHD)) },
         rule("steady|stable|stabilize|stabilise|no shake|shaky") { on, _ -> listOf(Command.Steady(on)) },
@@ -85,7 +130,7 @@ object Assistant {
         rule("switch camera|flip camera|flip") { _, _ -> listOf(Command.Flip(null)) },
         rule("ultra wide|ultrawide|wide angle|wider|wide") { _, _ -> listOf(Command.Zoom(.6f)) },
         rule("stop recording|stop video|stop|band karo|bas karo|nillisu|बंद करो|ನಿಲ್ಲಿಸು") { _, _ -> listOf(Command.Stop) },
-        rule("start recording|record|recording|start|shuru karo|shuru|shuru maadi|शुरू|रिकॉर्ड|ಶುರು|ರೆಕಾರ್ಡ್") { on, _ -> if (on) listOf(Command.Record(0)) else listOf(Command.Stop) },
+        rule("start recording|start video|record|start|shuru karo|shuru|shuru maadi|शुरू|रिकॉर्ड|ಶುರು|ರೆಕಾರ್ಡ್") { on, _ -> if (on) listOf(Command.Record(0)) else listOf(Command.Stop) },
         rule("automatic|auto mode|full auto|auto") { _, _ -> listOf(Command.Auto) },
         rule("reset|clear all|remove everything|start over|undo everything") { _, _ -> listOf(Command.Reset) },
         rule("guide off|shooting guide off|stop guide|no guide") { _, _ -> listOf(Command.SetShot(null)) },
@@ -98,17 +143,37 @@ object Assistant {
     private val little = setOf("little", "slightly", "bit", "subtle", "thoda", "swalpa", "थोड़ा", "ಸ್ವಲ್ಪ")
     private val lots = setOf("very", "lot", "much", "strong", "really", "bahut", "tumba", "बहुत", "ತುಂಬಾ")
 
+    private val vocabulary by lazy { rules.flatMap { it.first.split(' ') }.toSet() }
+    private val known by lazy { vocabulary.filter { w -> w.length >= 7 && w.all { it in 'a'..'z' } } }
+
+    /** Forgives one wrong, missing, extra or swapped letter in a long word. */
+    private fun spell(word: String): String {
+        if (word.length < 6 || word in vocabulary || word.any { it !in 'a'..'z' }) return word
+        return known.singleOrNull { it[0] == word[0] && near(it, word) } ?: word
+    }
+
+    private fun near(a: String, b: String): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > 1) return false
+        val i = a.commonPrefixWith(b).length
+        val x = a.drop(i); val y = b.drop(i)
+        return x.drop(1) == y.drop(1) || x.drop(1) == y || x == y.drop(1) ||
+            (x.length > 1 && y.length > 1 && x[0] == y[1] && x[1] == y[0] && x.drop(2) == y.drop(2))
+    }
+
     fun understand(request: String): List<Command> {
         // Each clause carries its own "no" and "a little".
         val clauses = request.lowercase().replace("black and white", "b&w").replace("teal and orange", "teal orange")
             .split(Regex("\\.(?!\\d)|[,;!?।\\n]+|\\b(?:and|then|but|with|aur|mattu|lekin|aamele)\\b|(?<= )(?:और|ಮತ್ತು)(?= )"))
         val out = LinkedHashMap<Any, Command>()
         // A later request about the same thing replaces the earlier one.
-        fun add(c: Command) { val key = if (c is Command.Change) c.kind else c::class; out.remove(key); out[key] = c }
+        fun add(c: Command) { val key = when (c) { is Command.Change -> c.kind; is Command.Set -> c.option; else -> c::class }; out.remove(key); out[key] = c }
 
         for (raw in clauses) {
             var text = " " + raw.trim().replace(Regex("\\s+"), " ") + " "
             fun take(r: Regex): MatchResult? = r.find(text)?.also { text = text.replaceRange(it.range, " ") }
+            take(Regex(" iso (?:to |at )?(\\d{2,5})(?= )"))?.let { add(Command.Iso(it.groupValues[1].toInt())) }
+            (take(Regex(" (?:shutter(?: speed)?(?: to| at)? )?1/(\\d{2,4})(?= )")) ?: take(Regex(" shutter(?: speed)?(?: to| at)? (\\d{2,4})(?= )")))
+                ?.let { m -> m.groupValues[1].toLong().takeIf { it >= 24 }?.let { add(Command.Shutter(1_000_000_000L / it)) } }
             take(Regex("(\\d{2}) ?(?:fps|frames)"))?.let { m -> m.groupValues[1].toInt().takeIf { it in setOf(24, 25, 30, 60) }?.let { add(Command.Fps(it)) } }
             val zoom = take(Regex("zoom(?: in)?(?: to)? ?(\\d+(?:\\.\\d+)?) ?(?:x|times)?(?= )")) ?: take(Regex("(\\d+(?:\\.\\d+)?) ?x(?: zoom)?(?= )"))
             if (zoom != null) add(Command.Zoom(zoom.groupValues[1].toFloat()))
@@ -119,6 +184,7 @@ object Assistant {
             val words = text.trim().split(' ').toSet()
             val on = words.none { it in off }
             val amount = if (words.any { it in little }) .2f else if (words.any { it in lots }) .7f else .4f
+            text = text.split(' ').joinToString(" ", transform = ::spell)
             for ((phrase, rule) in rules) {
                 val at = text.indexOf(" $phrase ")
                 if (at < 0) continue
@@ -133,7 +199,7 @@ object Assistant {
             }
         }
         // Clear first, then set, and start recording only once everything else is in place.
-        return out.values.sortedBy { when (it) { Command.Reset, Command.Auto -> 0; is Command.Flip -> 1; is Command.Record -> 3; else -> 2 } }
+        return out.values.sortedBy { when (it) { Command.Reset, Command.Auto, Command.Clean -> 0; is Command.Flip -> 1; is Command.Record -> 3; else -> 2 } }
     }
 
     fun describe(c: Command): String = when (c) {
@@ -152,6 +218,15 @@ object Assistant {
         is Command.Level -> if (c.on) "horizon lock on" else "horizon lock off"
         is Command.Hdr -> if (c.on) "HDR on" else "HDR off"
         is Command.Record -> if (c.delaySeconds > 0) "recording in ${c.delaySeconds} s" else "recording"
+        is Command.Set -> "${c.option.label} ${if (c.on) "on" else "off"}"
+        is Command.Bitrate -> "${c.tier.label.lowercase()} detail"
+        is Command.File -> "${c.codec.label} file"
+        is Command.White -> "white balance ${c.wb.label}"
+        is Command.Iso -> if (c.iso == null) "automatic ISO" else "ISO ${c.iso}"
+        is Command.Shutter -> if (c.ns == null) "automatic shutter" else "shutter 1/${Math.round(1e9 / c.ns)}"
+        is Command.Pause -> if (c.on) "paused" else "recording again"
+        Command.NoFlicker -> "lamp flicker control on"
+        Command.Clean -> "cleanest picture, nothing added"
         Command.Stop -> "stopped"
         Command.Auto -> "automatic settings"
         Command.Reset -> "effects and lighting cleared"

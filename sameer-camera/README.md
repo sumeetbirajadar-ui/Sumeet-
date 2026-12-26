@@ -24,5 +24,6 @@ Needs JDK 17 or later and the Android SDK (platform 36). Set `SAMEER_STILL=/path
 - Phones refuse some mixes of 4K, 60 fps, HDR and stabilization. `RecordingPlan.fallbacks()` lists simpler ones to try, and gives up resolution last.
 - Looks are tone curves run by the phone's image processor when it allows that, otherwise by the shader.
 - The film shutter is 1/50 s where mains power is 50 Hz. 1/60 s would flicker under lamps there.
+- Lamps on 50 Hz power pulse 100 times a second. `SteadyLight` takes over exposure when the phone picks a shutter that would flicker.
 - Phone makers can hide lenses and modes from other apps. Settings > Share phone report lists what a phone allows.
 - The internet permission comes from ML Kit face detection, which sends Google its own usage statistics. Video is never sent.

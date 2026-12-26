@@ -29,6 +29,8 @@ fun SettingsScreen(s: CameraState, a: CameraActions, close: () -> Unit) = Surfac
             Pick("Detail kept", BitrateTier.entries, p.bitrate, { "${it.label} ${s.plan.bitrate(it) / 1_000_000} Mbps" }) { v -> a.prefs { it.copy(bitrate = v) } }
             Pick("File type", Codec.entries, p.codec, { it.label }) { v -> a.prefs { it.copy(codec = v) } }
             Text("H.265 keeps more detail. H.264 opens on older computers.", color = Soft, style = Small)
+            Pick("Stop flicker from lamps", LampFix.entries, p.lampFix, { it.label }) { v -> a.prefs { it.copy(lampFix = v) } }
+            Text("If tube lights still flicker, choose Strong.", color = Soft, style = Small)
             Switch("Crisp detail", "Sharper edges. Turn off for a softer film look or if you sharpen later.", p.crisp) { v -> a.prefs { it.copy(crisp = v) } }
             Switch("Steady video", if (l.stabilization) "Smooths hand shake. Crops the edges slightly." else "Not offered by this lens.", p.stabilize && l.stabilization, l.stabilization) { v -> a.prefs { it.copy(stabilize = v) } }
             Switch("Horizon lock", "Keeps the picture level when your hand tilts, up to 10°. Uses a tighter crop.", p.horizonLock) { v -> a.prefs { it.copy(horizonLock = v) } }

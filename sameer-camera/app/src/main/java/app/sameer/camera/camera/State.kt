@@ -14,6 +14,8 @@ enum class WhiteBalance(val label: String) {
 
 enum class Scope(val label: String) { OFF("Off"), HISTOGRAM("Histogram"), WAVEFORM("Waveform") }
 
+enum class LampFix(val label: String) { AUTO("Automatic"), HZ50("Strong, 50 Hz (India)"), HZ60("Strong, 60 Hz") }
+
 /** Choices that are kept between launches. */
 data class Prefs(
     val auto: Boolean = true,
@@ -37,6 +39,7 @@ data class Prefs(
     val volumeKey: Boolean = true,
     val crisp: Boolean = true,
     val prompter: Boolean = false,
+    val lampFix: LampFix = LampFix.AUTO,
     val coach: Boolean = true,
     val countdown: Int = 0,
     val script: String = "",

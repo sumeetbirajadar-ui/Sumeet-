@@ -19,7 +19,7 @@ class PrefsStore(context: Context) {
             sp.getBoolean("lockWb", d.lockWbOnRecord), read<Look>("look"), sp.getBoolean("grid", d.grid),
             sp.getBoolean("zebra", d.zebra), sp.getBoolean("peaking", d.peaking), sp.getBoolean("falseColor", d.falseColor),
             read<Scope>("scope") ?: d.scope, sp.getBoolean("filmMotion", d.filmMotion), sp.getBoolean("volumeKey", d.volumeKey),
-            sp.getBoolean("crisp", d.crisp), sp.getBoolean("prompter", d.prompter), sp.getBoolean("coach", d.coach), sp.getInt("countdown", d.countdown),
+            sp.getBoolean("crisp", d.crisp), sp.getBoolean("prompter", d.prompter), read<LampFix>("lampFix") ?: d.lampFix, sp.getBoolean("coach", d.coach), sp.getInt("countdown", d.countdown),
             sp.getString("script", d.script)!!, sp.getFloat("scriptSpeed", d.scriptSpeed),
         )
     }
@@ -31,7 +31,7 @@ class PrefsStore(context: Context) {
         putBoolean("lockWb", p.lockWbOnRecord); putString("look", p.look?.name); putBoolean("grid", p.grid)
         putBoolean("zebra", p.zebra); putBoolean("peaking", p.peaking); putBoolean("falseColor", p.falseColor)
         putString("scope", p.scope.name); putBoolean("filmMotion", p.filmMotion); putBoolean("volumeKey", p.volumeKey)
-        putBoolean("crisp", p.crisp); putBoolean("prompter", p.prompter); putBoolean("coach", p.coach); putInt("countdown", p.countdown)
+        putBoolean("crisp", p.crisp); putBoolean("prompter", p.prompter); putString("lampFix", p.lampFix.name); putBoolean("coach", p.coach); putInt("countdown", p.countdown)
         putString("script", p.script); putFloat("scriptSpeed", p.scriptSpeed); apply()
     }
 }

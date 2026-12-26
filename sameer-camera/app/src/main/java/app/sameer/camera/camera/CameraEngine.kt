@@ -26,6 +26,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.telephony.TelephonyManager
 import android.util.Log
 import android.util.Range
 import android.view.OrientationEventListener
@@ -134,7 +135,14 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
     private var rackJob: Job? = null
     private var countdownJob: Job? = null
 
-    private val mainsHz = if (Locale.getDefault().country in SIXTY_HZ) 60 else 50
+    private val steady = SteadyLight()
+    private val localHz = activity.getSystemService(TelephonyManager::class.java).let { phone ->
+        Lamps.hz(listOf(phone?.networkCountryIso, phone?.simCountryIso, regionOfClock(), Locale.getDefault().country))
+    }
+    private val mainsHz get() = when (s.prefs.lampFix) { LampFix.AUTO -> localHz; LampFix.HZ50 -> 50; LampFix.HZ60 -> 60 }
+
+    /** Country of the phone's time zone, for tablets and phones without a SIM. */
+    private fun regionOfClock() = runCatching { android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().id) }.getOrNull()?.takeIf { it.length == 2 }
 
     // Written on the camera thread.
     @Volatile private var result: TotalCaptureResult? = null
@@ -228,7 +236,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             hasTorch = info.hasFlashUnit(),
             zoom = info.zoomState.value?.let { it.minZoomRatio..it.maxZoomRatio } ?: 1f..1f,
         )
-        analyzer.reset(); director.reset(); moodReader.reset(); evIndex = 0; filmHeld = false; meteredFace = null; focusHeldUntil = 0; result = null
+        analyzer.reset(); director.reset(); moodReader.reset(); steady.release(); evIndex = 0; filmHeld = false; meteredFace = null; focusHeldUntil = 0; result = null
         rackJob?.cancel(); zoomJob?.cancel()
         if (effectBroken) { effectBroken = false; effect = newEffect() }
         _state.update { it.copy(lens = lens, limits = limits, manual = Manual(), zoom = 1f, torch = false, focusLocked = false, mood = null) }
@@ -358,7 +366,9 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             o.setCaptureRequestOption(CR.NOISE_REDUCTION_MODE, CM.NOISE_REDUCTION_MODE_FAST)
         }
         val mains = if (mainsHz == 60) CM.CONTROL_AE_ANTIBANDING_MODE_60HZ else CM.CONTROL_AE_ANTIBANDING_MODE_50HZ
+        val anyMains = CM.CONTROL_AE_ANTIBANDING_MODE_AUTO
         if (has(CC.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES, mains)) o.setCaptureRequestOption(CR.CONTROL_AE_ANTIBANDING_MODE, mains)
+        else if (has(CC.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES, anyMains)) o.setCaptureRequestOption(CR.CONTROL_AE_ANTIBANDING_MODE, anyMains)
 
         if (s.limits.colorControl && !s.plan.hdr && s.look != Look.NATURAL) {
             val n = (c2.getCameraCharacteristic(CC.TONEMAP_MAX_CURVE_POINTS) ?: 64).coerceIn(16, 64)
@@ -366,7 +376,8 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             o.setCaptureRequestOption(CR.TONEMAP_CURVE, TonemapCurve(s.look.curve(0, n)!!, s.look.curve(1, n)!!, s.look.curve(2, n)!!))
         }
 
-        val iso = m.iso; val shutter = m.shutterNs
+        val lamp = steady.setting
+        val iso = m.iso ?: lamp?.iso; val shutter = m.shutterNs ?: lamp?.shutterNs
         if (iso != null && shutter != null) {
             o.setCaptureRequestOption(CR.CONTROL_AE_MODE, CM.CONTROL_AE_MODE_OFF)
             o.setCaptureRequestOption(CR.SENSOR_SENSITIVITY, iso)
@@ -404,7 +415,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
 
     private fun applyEv() {
         val r = s.limits.evRange
-        if (s.manual.iso == null && r.first < r.last) {
+        if (s.manual.iso == null && steady.setting == null && r.first < r.last) {
             val v = (if (s.manual.ev != 0) s.manual.ev else evIndex).coerceIn(r)
             camera?.cameraControl?.setExposureCompensationIndex(v)
         }
@@ -432,6 +443,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
         _state.update { it.copy(prefs = new) }
         store.save(new)
         if (!new.auto || !new.filmMotion) filmHeld = false
+        if (!new.auto || old.lampFix != new.lampFix) steady.release()
         if (old.auto != new.auto && !new.auto) { evIndex = 0; director.reset() }
         if (restart) bind(planFrom(if (new.auto) wanted else RecordingPlan())) else refresh()
     }
@@ -451,6 +463,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
         }
         if (old.wb != m.wb) m = m.copy(warmth = 0f)
         if (m.focus != old.focus) _state.update { it.copy(focusLocked = false) }
+        if (m.iso != null) steady.release()
         _state.update { it.copy(manual = m) }
         applyControls(); applyEv()
     }
@@ -652,29 +665,45 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
         pushLight()
         if (!p.auto) return
 
+        keepLampsSteady(ev, ns, iso, stats, faceLuma, honest)
         followFace(face)
-        if (honest && s.manual.iso == null && s.manual.ev == 0 && !s.focusLocked) {
+        if (steady.setting == null && honest && s.manual.iso == null && s.manual.ev == 0 && !s.focusLocked) {
             val next = ExposureAssist.next(evIndex, s.limits.evRange, s.limits.evStep, stats, faceLuma)
             if (next != evIndex) { evIndex = next; applyEv() }
         }
-        holdFilmShutter(iso, ns)
+        if (steady.setting == null) holdFilmShutter(iso, ns)
         if (recording != null || countdownJob?.isActive == true) return // nothing may jump during a take
 
         val l = s.limits
-        val boost = camera?.cameraInfo?.isLowLightBoostSupported == true && !usesEffect
+        val boost = camera?.cameraInfo?.isLowLightBoostSupported == true && !usesEffect && steady.setting == null
         val d = director.update(SceneInput(ev, stats, faceLuma, hot, p.hdr), Capabilities(l.resolutions, 60 in l.fps, l.hdr, l.stabilization, boost))
         val moodBefore = s.look
         if (honest) _state.update { it.copy(mood = moodReader.update(MoodInput(ev, kelvin, stats, MoodReader.colorfulness(small), face != null))) }
         _state.update { it.copy(autoReason = d.reason) }
         val plan = planFrom(d.plan)
         if (plan != wanted || needsEffect() != usesEffect) bind(plan) else if (s.look != moodBefore) { pushLight(); applyControls() }
-        if (boost && !s.torch) setBoost(d.lowLightBoost)
+        if (!s.torch) setBoost(boost && d.lowLightBoost)
     }
 
     private fun setBoost(on: Boolean) {
         if (on == boosted) return
         boosted = on
         runCatching { camera?.cameraControl?.enableLowLightBoostAsync(on) }
+    }
+
+    /** Takes over exposure under lamps when the phone's own choice of shutter would flicker. */
+    private fun keepLampsSteady(ev: Float?, ns: Long, iso: Int, stats: FrameStats, faceLuma: Float?, honest: Boolean) {
+        val range = s.limits.iso ?: return
+        if (s.manual.iso != null || s.limits.shutterNs?.contains(Lamps.pulseNs(mainsHz)) != true) return
+        val before = steady.setting
+        if (before == null) {
+            steady.consider(ev, ns, iso, stats.meanLuma, range, s.plan.fps, mainsHz, s.prefs.lampFix != LampFix.AUTO)
+            if (steady.setting != null) { filmHeld = false; setBoost(false) }
+        } else if (!s.focusLocked) {
+            val style = if (honest) null else Triple(s.light to s.lightStrength, s.effect, s.adjust)
+            steady.update(stats.meanLuma, faceLuma, stats.clipped, style, s.manual.ev * s.limits.evStep, if (recording != null) .1f else .3f, range, s.plan.fps, mainsHz)
+        }
+        if (steady.setting != before) { applyControls(); if (steady.setting == null) applyEv() }
     }
 
     /** Keeps motion looking natural by fixing the shutter while ISO follows the light. */
@@ -691,12 +720,12 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
 
     /** Meters exposure on the face. Focus stays continuous, so a moving speaker doesn't go soft. */
     private fun followFace(face: FaceBox?) {
-        if (System.currentTimeMillis() < focusHeldUntil || s.manual.iso != null) return
+        if (System.currentTimeMillis() < focusHeldUntil || s.manual.iso != null || steady.setting != null) return
         val cam = camera ?: return
         faceMisses = if (face == null) faceMisses + 1 else 0
         if (face == null) {
             // Detection skips a frame now and then. Reacting to that would make the brightness pump.
-            if (meteredFace != null && faceMisses > 6) { meteredFace = null; cam.cameraControl.cancelFocusAndMetering() }
+            if (meteredFace != null && faceMisses > 15) { meteredFace = null; cam.cameraControl.cancelFocusAndMetering() }
         } else if (ExposureAssist.moved(meteredFace, face)) {
             meteredFace = face
             val (x, y) = Turn.screen(face.cx, face.cy, s.quarter)
@@ -835,6 +864,5 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
         const val TAG = "CameraEngine"
         const val W = 108
         const val H = 192
-        val SIXTY_HZ = setOf("US", "CA", "MX", "BR", "CO", "VE", "PH", "KR", "TW", "SA", "PE", "EC", "CR", "PA", "DO", "GT", "HN", "NI", "SV")
     }
 }

@@ -27,8 +27,8 @@ data class Prefs(
     val stabilize: Boolean = true,
     val horizonLock: Boolean = false,
     val lockWbOnRecord: Boolean = true,
-    /** Null means the mood follows the surroundings. */
-    val look: Look? = null,
+    /** Null means the mood follows the surroundings. Any look but NATURAL replaces the phone's own tone processing. */
+    val look: Look? = Look.NATURAL,
     val grid: Boolean = true,
     val zebra: Boolean = false,
     val peaking: Boolean = false,

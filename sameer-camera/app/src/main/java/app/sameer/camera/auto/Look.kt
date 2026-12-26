@@ -20,7 +20,7 @@ enum class Look(
     val gamma: Float = 1f,
 ) {
     REFINED("Refined", "Open midtones, gentle depth, soft whites", .02f, Rgb(-.006f, 0f, .008f), Rgb(.014f, .004f, -.012f), .006f, .975f, .93f),
-    NATURAL("Natural", "The phone's own colour"),
+    NATURAL("Natural", "The phone's own colour and detail. Cleanest."),
     CLEAN("Clean", "Bright and airy", contrast = .015f, gamma = .88f),
     CINEMATIC("Cinematic", "Soft contrast, cool shadows, warm skin", .035f, Rgb(-.03f, 0f, .03f), Rgb(.03f, 0f, -.03f)),
     GOLDEN("Golden", "Warm evening sun", .02f, Rgb(.01f, 0f, -.01f), Rgb(.05f, .015f, -.05f)),

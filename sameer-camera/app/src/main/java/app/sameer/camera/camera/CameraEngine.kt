@@ -128,6 +128,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
     private var meteredFace: FaceBox? = null
     private var focusHeldUntil = 0L
     private var pitch = 0f
+    private var lastFacts: String? = null
     private var motion = Motion()
     private val gravity = floatArrayOf(0f, 9.81f, 0f)
     private var rotation = Surface.ROTATION_0
@@ -586,8 +587,8 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             is Command.Hdr -> { if (c.on && !l.hdr) return false; prefs { it.copy(hdr = c.on) } }
             is Command.Record -> if (recording == null) countDown(c.delaySeconds)
             Command.Stop -> if (recording != null || countdownJob?.isActive == true) record()
-            Command.Auto -> { manual { Manual() }; prefs { it.copy(auto = true, fps = null, res = null, look = null) } }
-            Command.Reset -> { light(null); effect(null); adjust(Adjust()); manual { Manual() }; prefs { it.copy(look = null) } }
+            Command.Auto -> { manual { Manual() }; prefs { it.copy(auto = true, fps = null, res = null, look = Look.NATURAL) } }
+            Command.Reset -> { light(null); effect(null); adjust(Adjust()); manual { Manual() }; prefs { it.copy(look = Look.NATURAL) } }
         }
         return true
     }
@@ -831,6 +832,7 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
             e.hasError() -> say("Recording stopped early. The clip up to that point is saved.")
             else -> owner.lifecycleScope.launch {
                 val facts = withContext(Dispatchers.IO) { checkClip(activity, uri) }
+                lastFacts = facts
                 say(listOfNotNull(if (facts == null) "Saved to Movies/Sameer Camera." else "Saved: $facts.", nextShot()).joinToString(" "))
             }
         }
@@ -852,7 +854,15 @@ class CameraEngine(private val activity: Activity, private val owner: LifecycleO
     }
 
     override fun shareReport() {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, phoneReport(activity))
+        val p = s.plan; val l = s.live
+        val now = listOf(
+            "Lens ${s.lens?.label} (camera ${s.lens?.id}) · zoom ${s.zoom}",
+            "${p.res.label} ${p.fps} fps · HDR ${p.hdr} · steady ${p.stabilize} · ${p.bitrate(s.prefs.bitrate) / 1_000_000} Mbps asked",
+            "ISO ${l.iso} · shutter 1/${if (l.shutterNs > 0) 1_000_000_000 / l.shutterNs else 0} s · lamp control ${steady.setting != null}",
+            "Look ${s.look.label} · light ${s.light?.label} · effect ${s.effect?.label} · drawn on video $usesEffect · crisp ${s.prefs.crisp}",
+            "Last clip ${lastFacts ?: "none"}",
+        ).joinToString("\n", "Now\n", "\n\n")
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, now + phoneReport(activity))
         activity.startActivity(Intent.createChooser(send, "Share phone report"))
     }
 

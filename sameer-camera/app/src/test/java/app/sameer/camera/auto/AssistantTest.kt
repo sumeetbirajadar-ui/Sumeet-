@@ -44,6 +44,8 @@ class AssistantTest {
         has("I am making a teaching video", SetLook(Look.REFINED), Fps(25), Steady(true)); has("dance reel", Fps(60), Steady(true))
     }
 
+    @Test fun `best quality keeps the phone's own picture`() = has("best quality", SetLook(Look.NATURAL))
+
     @Test fun `unknown requests do nothing`() { for (s in listOf("", "hello", "what is the weather", "restart my laptop")) assertEquals(s, emptyList<Command>(), ask(s)) }
 
     @Test fun `adjustments stay in range and start neutral`() {

@@ -48,10 +48,10 @@ object Assistant {
         scene("horror|scary|darr|bhaya|डरावना|ಭಯ", Command.SetLook(Look.MOONLIT), Command.SetLight(LightStyle.FLASHLIGHT)),
         scene("for editing|colour grade|color grade|edit later", Command.SetLook(Look.FLAT)),
         // Looks
-        look(Look.REFINED, "refined|professional|premium|best quality|sundar|chennagi|सुंदर|ಚೆನ್ನಾಗಿ"),
+        look(Look.REFINED, "refined|professional|premium|sundar|chennagi|सुंदर|ಚೆನ್ನಾಗಿ"),
         look(Look.CLEAN, "clean|neat|airy|saaf|saf|साफ|ಸ್ವಚ್ಛ"), look(Look.CINEMATIC, "cinematic|movie look|film look|filmy|cinema|फिल्मी|ಸಿನಿಮಾ"),
         look(Look.GOLDEN, "golden|evening look"), look(Look.COZY, "cozy|cosy"), look(Look.MOONLIT, "moonlit|night look"),
-        look(Look.NEON, "neon look|neon"), look(Look.FLAT, "flat"), look(Look.NATURAL, "natural|original colours|original colors"),
+        look(Look.NEON, "neon look|neon"), look(Look.FLAT, "flat"), look(Look.NATURAL, "natural|best quality|original colours|original colors"),
         rule("match the place|match the mood|match surroundings|auto mood") { _, _ -> listOf(Command.SetLook(null)) },
         // Lights
         light(LightStyle.LOW_KEY, "low key|dramatic light|dramatic"), light(LightStyle.HIGH_KEY, "high key"),

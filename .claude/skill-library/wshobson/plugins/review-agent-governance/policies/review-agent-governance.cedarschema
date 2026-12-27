@@ -1,0 +1,18 @@
+entity Agent;
+entity Tool;
+
+action "MCP::Tool::call" appliesTo {
+  principal: [Agent],
+  resource: [Tool],
+  context: {
+    input: {
+      command?: String,
+      file_path?: String,
+      url?: String,
+      method?: String,
+      branch?: String
+    },
+    mcp_tool?: String,
+    mcp_paths?: String
+  }
+};
